@@ -1,6 +1,6 @@
 # Movie Browser
 
-A movie browsing web application built with React 19 and Vite. It uses The Movie Database (TMDB) API to search for movies and display movie information, with Appwrite powering the Trending Now feature by tracking popular search terms.
+A movie browser built with React 19, Vite and Tailwind CSS. A Node.js and Express server fetches movies from TMDB and stores search counts in PostgreSQL.
 
 ## Features
 
@@ -8,84 +8,58 @@ A movie browsing web application built with React 19 and Vite. It uses The Movie
 - Browse popular movies
 - Display movie posters, ratings, languages, and release years
 - Show a Trending Now section based on search activity
-- Track search counts using Appwrite TablesDB
+- Explore an interactive Three.js poster spiral animated with GSAP. Select a poster for a movie preview.
+- Press `/` to search and `Esc` to close a preview. Pause the orbit with the motion control or use your device's reduced-motion setting.
 - Responsive interface styled with Tailwind CSS
 
-## Technologies Used
+## Getting started
 
-- React 19
-- Vite
-- JavaScript
-- Tailwind CSS
-- TMDB API
-- Appwrite TablesDB
+Use Node.js 24 LTS, npm, a running PostgreSQL server and a TMDB API read access token.
+
+1. Run `npm ci` in the project directory.
+2. Use an existing database owned by the application role, or create one in `psql` as a database administrator.
+
+   ```sql
+   CREATE ROLE movie_browser LOGIN;
+   \password movie_browser
+   CREATE DATABASE movie_browser OWNER movie_browser;
+   ```
+
+3. Copy `.env.example` to `.env.local` if you don't have a local configuration. Set `DATABASE_URL` to the PostgreSQL connection URI and `TMDB_READ_ACCESS_TOKEN` to the TMDB token. If upgrading, rename `VITE_TMDB_READ_ACCESS_TOKEN` to `TMDB_READ_ACCESS_TOKEN`. Keep both values server-side and out of Git.
+4. Run `npm run dev` and open [http://127.0.0.1:5173](http://127.0.0.1:5173). Express starts Vite and creates the `movie_searches` table if needed.
+
+The server reads environment variables first, then `.env.local` and `.env`. For a private local PostgreSQL instance, setting both `LOCAL_PG_CTL` and `LOCAL_PG_DATA` to the paths of `pg_ctl` and the initialized data directory allows the app to start it when stopped. Leave both unset for a managed service.
+
+## How search counts work
+
+The browser waits 500 ms after typing before it searches. Express records the first TMDB result for each trimmed, case-sensitive search term. A single PostgreSQL upsert increments the count and refreshes the movie details. Browsing, failed searches and empty results do not increase counts.
+
+| Request | Response |
+| --- | --- |
+| `GET /api/movies` | Popular movies |
+| `POST /api/search` with `{"query":"Alien"}` | Matching movies |
+| `GET /api/trending` | Up to five movie cards ordered by search count |
+
+Trending Now stays hidden until the first match. If PostgreSQL is unavailable, browsing and search still work, but searches during the outage are not recorded.
+
+## Optional search history import
+
+Run `npm run import:appwrite` to copy the original project's readable Appwrite rows into PostgreSQL. Restore the source project in the Appwrite console first if it has been paused. The importer uses the original project's guest read permissions. It leaves the source unchanged and merges counts into matching terms without overwriting newer movie details. Retrying skips already imported row IDs. The running app only uses PostgreSQL.
+
+## Verification and production
+
+- `npm test` runs the Express and import tests against temporary PostgreSQL tables. The tests use simulated TMDB and Appwrite responses.
+- `npm run lint` checks the code.
+- `npm run build` generates the client in `dist`. Run `npm start` or `npm run preview` to serve both the client and API at [http://127.0.0.1:3000](http://127.0.0.1:3000). Set `HOST` and `PORT` to change the listening address.
 
 ## Learning Resource and Acknowledgment
 
-This project was developed with the help of the YouTube tutorial by JavaScript Mastery:
+I followed **JavaScript Mastery**'s [React JS 19 Full Course 2025](https://www.youtube.com/watch?v=dCLhUialKPQ) for the initial setup, React components, styling, movie search and search optimization.
 
-**[React JS 19 Full Course 2025 | Build an App and Master React in 2 Hours](https://www.youtube.com/watch?v=dCLhUialKPQ)**
-
-I followed the tutorial for the initial setup and development of the movie browser, including the React components, styling, movie search functionality, and search optimization, up to the Appwrite integration.
-
-When I reached the Appwrite implementation for the Trending Now feature, the Appwrite interface and workflow no longer matched the steps shown in the tutorial. Because I could not follow the original instructions as written, I independently explored the updated Appwrite setup and adapted the implementation to work with the current TablesDB API.
-
-This involved figuring out how to configure the database and table, connect Appwrite to the React application, store search data, update search counts, and retrieve the most-searched movies for the Trending Now section.
-
-The resulting project combines the tutorial's guidance with my own implementation and troubleshooting of the Appwrite integration.
-
-Credit and thanks to **JavaScript Mastery** for the educational resource.
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js and npm
-- A TMDB account and API read access token
-- An Appwrite project with a configured database and table
-
-### Installation
-
-1. Clone this repository.
-2. Open a terminal in the project directory.
-3. Install the dependencies:
-
-   ```bash
-   npm install
-   ```
-
-4. Create a `.env` file in the project root and add your TMDB token:
-
-   ```dotenv
-   VITE_TMDB_READ_ACCESS_TOKEN=your_tmdb_read_access_token_here
-   ```
-
-5. Configure your Appwrite endpoint, project ID, database ID, table ID, columns, and permissions in accordance with the application setup.
-6. Start the development server:
-
-   ```bash
-   npm run dev
-   ```
-
-### Production Build
-
-```bash
-npm run build
-```
-
-The production-ready files will be generated in the `dist` directory.
-
-## Environment Variables and Security
-
-Do not commit your actual `.env` file or credentials to the repository. Use `.env.example` as a template.
-
-The TMDB token is used by the frontend in this learning project. Because Vite exposes `VITE_`-prefixed variables to client-side code, this setup should not be treated as a way to keep the token secret.
-
-Appwrite permissions should also be configured carefully. For a production deployment, database write operations should be handled by a trusted backend or server-side function rather than being openly available to every website visitor.
+I independently adapted the original Trending Now implementation to the updated Appwrite TablesDB API when the tutorial steps no longer matched the interface. The current version uses Express and PostgreSQL for that feature.
 
 ## Data and API Attribution
 
 Movie information is provided by [The Movie Database (TMDB)](https://www.themoviedb.org/).
 
 This project is an educational project and is not endorsed by or affiliated with JavaScript Mastery, Appwrite, or TMDB.
->>>>>>> a346b4ad37034e1b3b5f1ecadb14cc3da5ed970e

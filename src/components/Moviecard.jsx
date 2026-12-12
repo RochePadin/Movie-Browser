@@ -1,5 +1,5 @@
 
-const MovieCard = ({ movie, isTrending = false, rank }) => {
+const MovieCard = ({ movie, isTrending = false, rank, onPreview }) => {
   const title = movie.title || "Untitled Movie";
   const rating = Number(movie.vote_average);
   const language = movie.original_language || "N/A";
@@ -7,21 +7,21 @@ const MovieCard = ({ movie, isTrending = false, rank }) => {
     ? movie.release_date.split("-")[0]
     : "N/A";
 
-  const poster = movie.poster_url
-    || (movie.poster_path
-      ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
-      : "/no-movie.png");
+  const poster = movie.poster_path
+    ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
+    : "/no-movie.png";
 
   return (
-    <li className="group min-w-0">
+    <li className="group relative min-w-0">
       <div className="movie-card relative">
         <img
           src={poster}
           alt={`${title} poster`}
           loading="lazy"
           onError={(event) => {
-            event.currentTarget.onerror = null;
-            event.currentTarget.src = "/no-movie.png";
+            if (!event.currentTarget.src.endsWith('/no-movie.png')) {
+              event.currentTarget.src = "/no-movie.png";
+            }
           }}
         />
 
@@ -49,11 +49,11 @@ const MovieCard = ({ movie, isTrending = false, rank }) => {
       </div>
 
       <div className="px-0.5 pt-3">
-        <h3
-          title={title}
-          className="truncate text-base font-bold leading-6 text-white transition group-hover:text-lime-300"
-        >
-          {title}
+        <h3 className="text-base font-bold leading-6 text-white transition group-hover:text-lime-300">
+          <button className="movie-button block w-full truncate text-left" title={title}
+            onClick={() => onPreview(movie)} aria-label={'Preview ' + title}>
+            {title}
+          </button>
         </h3>
 
         <div className="content mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -83,11 +83,6 @@ const MovieCard = ({ movie, isTrending = false, rank }) => {
           </p>
         </div>
 
-        {isTrending && (
-          <p className="mt-1 text-xs text-zinc-500">
-            Popular in searches
-          </p>
-        )}
       </div>
     </li>
   );

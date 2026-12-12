@@ -1,182 +1,131 @@
-
 import { useEffect, useState } from 'react';
-import { ID, Query } from 'appwrite';
+import { useDebounce, useMedia } from 'react-use';
 import Search from './components/search';
-import Spinner from './components/spinner';
+import Spinner from './components/Spinner';
 import MovieCard from './components/Moviecard';
-import { useDebounce } from 'react-use';
-import { tablesDB } from './lib/appwrite';
 import TrendingMovies from './components/TrendingMovies';
-
-const API_BASE_URL = 'https://api.themoviedb.org/3';
-const API_KEY = import.meta.env.VITE_TMDB_READ_ACCESS_TOKEN;
-
-const DATABASE_ID = '6ad8e3bb00063c38aae4';
-const TABLE_ID = '6ad8e4b8001be7721544';
-
-const API_OPTIONS = {
-  method: 'GET',
-  headers: {
-    accept: 'application/json',
-    Authorization: `Bearer ${API_KEY}`
-  }
-};
+import Navigation from './components/Navigation';
+import PosterOrbit from './components/PosterOrbit';
+import MoviePreview from './components/MoviePreview';
 
 const App = () => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [errorMessage, setErrorMessage] = useState('');
-  const [movieList, setMovieList] = useState([]);
+  const [query, setQuery] = useState('');
+  const [result, setResult] = useState(null);
   const [trendingMovies, setTrendingMovies] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
+  const [popular, setPopular] = useState([]);
+  const [preview, setPreview] = useState(null);
+  const [paused, setPaused] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  const searching = !!searchTerm.trim();
+  const isLoading = result?.query !== searchTerm.trim();
 
-  useDebounce(() => setDebouncedSearchTerm(searchTerm), 500, [searchTerm]);
+  useDebounce(() => setQuery(searchTerm.trim()), 500, [searchTerm]);
 
-  const fetchTrendingMovies = async () => {
-    try {
-      const response = await tablesDB.listRows({
-        databaseId: DATABASE_ID,
-        tableId: TABLE_ID,
-        queries: [
-          Query.orderDesc('count'),
-          Query.limit(5)
-        ]
-      });
-      console.log("Trending rows from Appwrite:", response.rows);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
 
-      setTrendingMovies(response.rows);
-    } catch (error) {
-      console.error('Error fetching trending movies:', error);
-    }
-  };
-  
-  const updateSearchCount = async (query, movie) => {
+    async function loadTrending() {
       try {
-        const response = await tablesDB.listRows({
-          databaseId: DATABASE_ID,
-          tableId: TABLE_ID,
-          queries: [
-            Query.equal("searchTerm", query),
-            Query.limit(1),
-          ],
-        });
-
-        const movieData = {
-          movie_id: movie.id,
-          poster_url: movie.poster_path
-            ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
-            : "",
-          title: movie.title,
-          vote_average: movie.vote_average ?? 0,
-          release_date: movie.release_date ?? "",
-          original_language: movie.original_language ?? "",
-        };
-
-        if (response.rows.length > 0) {
-          const existingRow = response.rows[0];
-
-          await tablesDB.updateRow({
-            databaseId: DATABASE_ID,
-            tableId: TABLE_ID,
-            rowId: existingRow.$id,
-            data: {
-              ...movieData,
-              count: existingRow.count + 1,
-            },
-          });
-        } else {
-          await tablesDB.createRow({
-            databaseId: DATABASE_ID,
-            tableId: TABLE_ID,
-            rowId: ID.unique(),
-            data: {
-              searchTerm: query,
-              count: 1,
-              ...movieData,
-            },
-          });
-        }
-
-        await fetchTrendingMovies();
+        const response = await fetch('/api/trending', { signal });
+        if (!response.ok) throw new Error('Could not load trending movies');
+        const movies = await response.json();
+        if (!signal.aborted) setTrendingMovies(movies);
       } catch (error) {
-        console.error("Error updating search count:", error);
+        if (!signal.aborted) console.error(error);
       }
-    };
-  const fetchMovies = async (query = '') => {
-    setIsLoading(true);
-    setErrorMessage('');
-
-    try {
-      const endpoint = query
-        ? `${API_BASE_URL}/search/movie?query=${encodeURIComponent(query)}`
-        : `${API_BASE_URL}/discover/movie?sort_by=popularity.desc`;
-
-      const response = await fetch(endpoint, API_OPTIONS);
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch movies');
-      }
-
-      const data = await response.json();
-      const results = data.results || [];
-
-      setMovieList(results);
-
-      if (query.trim() && results.length > 0) {
-        await updateSearchCount(query.trim(), results[0]);
-      }
-    } catch (error) {
-      console.error('Error fetching movies:', error);
-      setErrorMessage('Error fetching movies. Please try again later.');
-    } finally {
-      setIsLoading(false);
     }
-  };
 
-  useEffect(() => {
-    fetchTrendingMovies();
-  }, []);
+    async function loadMovies() {
+      try {
+        const response = query
+          ? await fetch('/api/search', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ query }),
+              signal,
+            })
+          : await fetch('/api/movies', { signal });
+        if (!response.ok) throw new Error('Could not fetch movies');
+        const movies = await response.json();
+        if (signal.aborted) return;
+        if (!query) setPopular(movies);
+        setResult({ query, movies });
+        if (query && movies.length) loadTrending();
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error(error);
+        setResult({ query, error: 'Error fetching movies. Please try again later.' });
+      }
+    }
 
-  useEffect(() => {
-    fetchMovies(debouncedSearchTerm);
-  }, [debouncedSearchTerm]);
+    if (!query) loadTrending();
+    loadMovies();
+    return () => controller.abort();
+  }, [query]);
+
+  const trending = (
+    <TrendingMovies movies={trendingMovies} onPreview={movie =>
+      setPreview(popular.find(item => item.id === movie.movie_id) || movie)} />
+  );
 
   return (
-    <main>
-      <div className="pattern" />
+    <>
+      <Navigation paused={paused} reduced={reduced} searching={searching}
+        onPause={() => setPaused(!paused)} onHome={() => setSearchTerm('')} />
+      <main id="home" className={searching ? 'searching' : ''}>
+        <div className="hero">
+          <div className="hero-copy">
+            <div className="intro">
+              <div>
+                <h1>Watch and be one <br />with the <em>movies</em></h1>
+                <p>Discover your next favorite film.</p>
+              </div>
+            </div>
+            <Search searchTerm={searchTerm} setSearchTerm={setSearchTerm} setFocused={setFocused} />
+          </div>
+          <a className="explore" href="#trending" inert={searching}>
+            Explore
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7" /></svg>
+          </a>
+          <div className="gallery" inert={searching}>
+            <div className="tracks" aria-hidden="true" />
+            {!!popular.length && (
+              <PosterOrbit movies={popular} paused={paused || searching || !!preview}
+                reduced={reduced} focused={focused} onPreview={setPreview} />
+            )}
+          </div>
+        </div>
 
-      <div className="wrapper">
-        <header>
-          <img src="./hero.png" alt="Hero Background" />
-          <h1>
-            Find <span className="text-gradient">Movies</span> and Enjoy!
-          </h1>
+        {!searching && trending}
 
-          <Search
-            searchTerm={searchTerm}
-            setSearchTerm={setSearchTerm}
-          />
-        </header>
-
-        <TrendingMovies movies={trendingMovies} />
-
-        <section className="all-movies">
-          <h2 className="mt-[40px] text-3xl font-extrabold tracking-tight sm:text-4xl">All Movies</h2>
+        <section className="all-movies" id="movies" aria-busy={isLoading}>
+          <h2>{searching ? 'Search Results' : 'Popular Movies'}</h2>
 
           {isLoading ? (
             <Spinner />
-          ) : errorMessage ? (
-            <p className="text-red-500">{errorMessage}</p>
+          ) : result.error ? (
+            <p className="feedback" role="alert">{result.error}</p>
+          ) : !result.movies.length ? (
+            <p className="feedback" role="status">No movies found. Try another title.</p>
           ) : (
             <ul>
-              {movieList.map((movie) => (
-                <MovieCard key={movie.id} movie={movie} />
+              {result.movies.map((movie) => (
+                <MovieCard key={movie.id} movie={movie} onPreview={setPreview} />
               ))}
             </ul>
           )}
         </section>
-      </div>
-    </main>
+        {searching && trending}
+      </main>
+      <footer>
+        <a href="https://www.themoviedb.org/">Movie data by TMDB</a>
+        <a href="#home" onClick={() => setSearchTerm('')}>Back to top</a>
+      </footer>
+      {preview && <MoviePreview movie={preview} onClose={() => setPreview(null)} />}
+    </>
   );
 };
 
