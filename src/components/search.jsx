@@ -19,8 +19,8 @@ export default function Search({ searchTerm, setSearchTerm, setFocused }) {
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" />
       </svg>
-      <input type="search" ref={field} maxLength={500} value={searchTerm}
-        placeholder="Search for a movie..." aria-label="Search for a movie" aria-keyshortcuts="/"
+      <input id="movie-search" type="search" ref={field} maxLength={500} value={searchTerm}
+        placeholder="Search all titles" aria-label="Search movies, series and anime" aria-keyshortcuts="/"
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onChange={event => setSearchTerm(event.target.value)} />
       {searchTerm ? (

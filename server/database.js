@@ -31,17 +31,20 @@ export function ensureSchema(db) {
       vote_average double precision,
       release_date text,
       original_language text
-    )
+    );
+    ALTER TABLE movie_searches ADD COLUMN IF NOT EXISTS media_type text NOT NULL
+      DEFAULT 'movie' CHECK (media_type IN ('movie', 'tv'))
   `)
 }
 
 export function recordSearch(db, query, movie) {
   return db.query(`
     INSERT INTO movie_searches
-      (search_term, movie_id, title, poster_path, vote_average, release_date, original_language)
-    VALUES ($1, $2, $3, $4, $5, $6, $7)
+      (search_term, movie_id, title, poster_path, vote_average, release_date, original_language, media_type)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
     ON CONFLICT (search_term) DO UPDATE SET
       count = movie_searches.count + 1,
+      media_type = EXCLUDED.media_type,
       movie_id = EXCLUDED.movie_id,
       title = EXCLUDED.title,
       poster_path = EXCLUDED.poster_path,
@@ -49,5 +52,5 @@ export function recordSearch(db, query, movie) {
       release_date = EXCLUDED.release_date,
       original_language = EXCLUDED.original_language
   `, [query, movie.id, movie.title, movie.poster_path, movie.vote_average,
-    movie.release_date, movie.original_language])
+    movie.release_date, movie.original_language, movie.media_type ?? 'movie'])
 }

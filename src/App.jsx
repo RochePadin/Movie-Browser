@@ -7,19 +7,24 @@ import TrendingMovies from './components/TrendingMovies';
 import Navigation from './components/Navigation';
 import PosterOrbit from './components/PosterOrbit';
 import MoviePreview from './components/MoviePreview';
+import { groupTrending, mediaKey } from './lib/trending';
 
 const App = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('Movies');
   const [result, setResult] = useState(null);
-  const [trendingMovies, setTrendingMovies] = useState([]);
+  const [trendingMovies, setTrendingMovies] = useState();
+  const [retry, setRetry] = useState(0);
   const [popular, setPopular] = useState([]);
   const [preview, setPreview] = useState(null);
   const [paused, setPaused] = useState(false);
   const [focused, setFocused] = useState(false);
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const searching = !!searchTerm.trim();
-  const isLoading = result?.query !== searchTerm.trim();
+  const browseCategory = query ? null : category;
+  const isLoading = result?.query !== searchTerm.trim() || (!searching && result?.category !== category);
+  const successfulSearch = result?.movies?.length ? result.query : '';
 
   useDebounce(() => setQuery(searchTerm.trim()), 500, [searchTerm]);
 
@@ -32,11 +37,19 @@ const App = () => {
         const response = await fetch('/api/trending', { signal });
         if (!response.ok) throw new Error('Could not load trending movies');
         const movies = await response.json();
-        if (!signal.aborted) setTrendingMovies(movies);
-      } catch (error) {
-        if (!signal.aborted) console.error(error);
+        if (!signal.aborted) setTrendingMovies(groupTrending(movies));
+      } catch {
+        if (!signal.aborted) setTrendingMovies(null);
       }
     }
+
+    loadTrending();
+    return () => controller.abort();
+  }, [successfulSearch, retry]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
 
     async function loadMovies() {
       try {
@@ -44,32 +57,32 @@ const App = () => {
           ? await fetch('/api/search', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ query }),
+              body: JSON.stringify({ query, scope: 'all' }),
               signal,
             })
-          : await fetch('/api/movies', { signal });
+          : await fetch(browseCategory === 'Movies' ? '/api/movies' : '/api/movies?category=' + browseCategory.toLowerCase(), { signal });
         if (!response.ok) throw new Error('Could not fetch movies');
         const movies = await response.json();
         if (signal.aborted) return;
-        if (!query) setPopular(movies);
-        setResult({ query, movies });
-        if (query && movies.length) loadTrending();
-      } catch (error) {
+        if (!query && movies.length) setPopular(movies);
+        setResult({ query, category: browseCategory, movies });
+      } catch {
         if (signal.aborted) return;
-        console.error(error);
-        setResult({ query, error: 'Error fetching movies. Please try again later.' });
+        setResult({ query, category: browseCategory, error: 'Couldn’t load titles. Check your connection and try again.' });
       }
     }
 
-    if (!query) loadTrending();
     loadMovies();
     return () => controller.abort();
-  }, [query]);
+  }, [query, browseCategory, retry]);
 
-  const trending = (
-    <TrendingMovies movies={trendingMovies} onPreview={movie =>
-      setPreview(popular.find(item => item.id === movie.movie_id) || movie)} />
-  );
+  const trending = <TrendingMovies movies={trendingMovies} popular={popular}
+    results={result?.movies} onPreview={setPreview} />;
+
+  function retryMovies() {
+    setResult(null);
+    setRetry(retry + 1);
+  }
 
   return (
     <>
@@ -80,11 +93,14 @@ const App = () => {
           <div className="hero-copy">
             <div className="intro">
               <div>
-                <h1>Watch and be one <br />with the <em>movies</em></h1>
-                <p>Discover your next favorite film.</p>
+                <h1><span>Watch and be one</span> <br />with the <em>movies</em></h1>
+                <p>Discover movies, series and anime.</p>
               </div>
             </div>
             <Search searchTerm={searchTerm} setSearchTerm={setSearchTerm} setFocused={setFocused} />
+            {!searching && !isLoading && !result.movies?.length && (
+              <button className="retry" onClick={retryMovies}>Reload movie gallery</button>
+            )}
           </div>
           <a className="explore" href="#trending" inert={searching}>
             Explore
@@ -102,18 +118,32 @@ const App = () => {
         {!searching && trending}
 
         <section className="all-movies" id="movies" aria-busy={isLoading}>
-          <h2>{searching ? 'Search Results' : 'Popular Movies'}</h2>
+          <div className="section-heading catalog-heading">
+            <h2>{searching ? 'Search Results' : 'Popular ' + category}</h2>
+            {!searching ? (
+              <div className="categories" role="group" aria-label="Browse by type">
+                {['Movies', 'Series', 'Anime'].map(label => (
+                  <button key={label} aria-pressed={category === label}
+                    onClick={() => setCategory(label)}>{label}</button>
+                ))}
+              </div>
+            ) : !isLoading && result.movies?.length > 0 && (
+              <span>{result.movies.length} {result.movies.length === 1 ? 'title' : 'titles'}</span>
+            )}
+          </div>
 
           {isLoading ? (
             <Spinner />
           ) : result.error ? (
-            <p className="feedback" role="alert">{result.error}</p>
+            <p className="feedback" role="alert">{result.error} <button onClick={retryMovies}>Try again</button></p>
+          ) : !result.movies.length && searching ? (
+            <p className="feedback" role="status">No matches found. Try another title or <a href="#home" onClick={() => setSearchTerm('')}>browse popular {category.toLowerCase()}</a>.</p>
           ) : !result.movies.length ? (
-            <p className="feedback" role="status">No movies found. Try another title.</p>
+            <p className="feedback" role="status">No popular {category.toLowerCase()} available. <button onClick={retryMovies}>Try again</button></p>
           ) : (
             <ul>
               {result.movies.map((movie) => (
-                <MovieCard key={movie.id} movie={movie} onPreview={setPreview} />
+                <MovieCard key={mediaKey(movie)} movie={movie} onPreview={setPreview} />
               ))}
             </ul>
           )}
@@ -121,8 +151,10 @@ const App = () => {
         {searching && trending}
       </main>
       <footer>
-        <a href="https://www.themoviedb.org/">Movie data by TMDB</a>
-        <a href="#home" onClick={() => setSearchTerm('')}>Back to top</a>
+        <a href="https://www.themoviedb.org/">Catalog by TMDB</a>
+        <a href="#home" onClick={() => setSearchTerm('')}>Back to top
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V4m-7 7 7-7 7 7" /></svg>
+        </a>
       </footer>
       {preview && <MoviePreview movie={preview} onClose={() => setPreview(null)} />}
     </>

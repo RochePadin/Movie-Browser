@@ -7,6 +7,7 @@ export default function Navigation({ paused, reduced, onPause, onHome, searching
   const bar = useRef(null)
 
   useLayoutEffect(() => {
+    const search = document.getElementById('movie-search')
     function update() {
       const sections = document.querySelectorAll('main > section')
       const atBottom = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.body.scrollHeight - 1
@@ -15,6 +16,7 @@ export default function Navigation({ paused, reduced, onPause, onHome, searching
         if (atBottom || section.getBoundingClientRect().top <= 145) current = section.id
       }
       setActive(current)
+      bar.current.classList.toggle('show-search', search.getBoundingClientRect().bottom < bar.current.offsetHeight)
       bar.current.classList.toggle('scrolled', window.scrollY > 50)
     }
     const resize = new ResizeObserver(update)
@@ -49,27 +51,32 @@ export default function Navigation({ paused, reduced, onPause, onHome, searching
     <header className="top-bar" ref={bar}>
       <a className="brand" href="#home" onClick={onHome} aria-label="Movie Browser home">
         <img src="/mark.svg" alt="" />
-        <span>Movie Browser</span>
+        <span>Movie <b>Browser</b></span>
       </a>
       <nav ref={nav} aria-label="Main">
         <span className="tab-indicator" aria-hidden="true" />
-        {['Home', 'Trending', 'Movies'].map(label => {
-          const id = label.toLowerCase()
-          return (
-            <a key={id} href={'#' + id} aria-current={active === id ? 'location' : undefined}
-              onClick={id === 'home' ? onHome : undefined}>{label}</a>
-          )
-        })}
+        {Object.entries({ home: 'Home', trending: 'Trending', movies: 'Browse' }).map(([id, label]) => (
+          <a key={id} href={'#' + id} aria-current={active === id ? 'location' : undefined}
+            onClick={id === 'home' ? onHome : undefined}>{label}</a>
+        ))}
       </nav>
-      {!reduced && !searching && (
-        <button className="motion-button" onClick={onPause}
-          aria-label={paused ? 'Resume motion' : 'Pause motion'}>
-          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-            <path d={paused ? 'M5 2.8v14.4L17 10z' : 'M4.5 3h3.6v14H4.5zm7.4 0h3.6v14h-3.6z'} />
+      <div className="nav-actions">
+        {!reduced && !searching && (
+          <button className="motion-button" onClick={onPause}
+            aria-label={paused ? 'Resume motion' : 'Pause motion'}>
+            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d={paused ? 'M5 2.8v14.4L17 10z' : 'M4.5 3h3.6v14H4.5zm7.4 0h3.6v14h-3.6z'} />
+            </svg>
+            <span>{paused ? 'Resume' : 'Pause'} motion</span>
+          </button>
+        )}
+        <a className="search-link" href="#movie-search" aria-label="Go to search">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" />
           </svg>
-          <span>{paused ? 'Resume' : 'Pause'} motion</span>
-        </button>
-      )}
+          <span>Search</span>
+        </a>
+      </div>
     </header>
   )
 }

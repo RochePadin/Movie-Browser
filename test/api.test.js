@@ -91,3 +91,49 @@ test('database errors do not prevent movie searches', async t => {
   assert.deepEqual(await (await search('Alien')).json(), [movie])
   assert.equal((await request(base + '/api/trending')).status, 503)
 })
+
+test('series and anime discovery are distinct from searches and preserve TMDB show IDs', async t => {
+  const show = { id: 42, name: 'Example', first_air_date: '2007-01-01', original_language: 'ja', genre_ids: [16] }
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    const { pathname, searchParams } = new URL(url)
+    paths.push([pathname, searchParams.get('with_original_language'), searchParams.get('with_genres')])
+    return Response.json({ results: pathname.endsWith('/multi')
+      ? [{ media_type: 'person', id: 5 }, { ...show, media_type: 'tv' }, { ...movie, media_type: 'movie' }]
+      : [show] })
+  })
+  for (const category of ['series', 'anime']) {
+    const [result] = await (await request(base + '/api/movies?category=' + category)).json()
+    assert.equal(result.title, show.name)
+    assert.equal(result.media_type, 'tv')
+    assert.equal(result.release_date, show.first_air_date)
+  }
+  assert.deepEqual(paths, [['/3/discover/tv', null, null], ['/3/discover/tv', 'ja', '16']])
+  assert.equal((await request(base + '/api/movies?category=unknown')).status, 400)
+  assert.deepEqual(await (await request(base + '/api/trending')).json(), [])
+  const response = await request(base + '/api/search', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'Example', scope: 'all' }),
+  })
+  assert.deepEqual((await response.json()).map(item => item.title), ['Example', 'Alien'])
+  const [row] = await (await request(base + '/api/trending')).json()
+  assert.equal(row.media_type, 'tv')
+  assert.equal(row.movie_id, show.id)
+  assert.equal(row.count, 1)
+})
+
+test('episode choices exclude specials and future episodes and reject invalid IDs', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(new URL(url).pathname, '/3/tv/42')
+    return Response.json({
+      seasons: [0, 1, 2, 3].map(season_number => ({ season_number, episode_count: 8 })),
+      last_episode_to_air: { season_number: 2, episode_number: 4 },
+    })
+  })
+  for (const id of ['0', 'bad', '-1', '1.5']) {
+    assert.equal((await request(base + '/api/series/' + id + '/seasons')).status, 400)
+  }
+  const seasons = await (await request(base + '/api/series/42/seasons')).json()
+  assert.deepEqual(seasons, [{ season_number: 1, episode_count: 8 }, { season_number: 2, episode_count: 4 }])
+  assert.deepEqual(await (await request(base + '/api/trending')).json(), [])
+})
