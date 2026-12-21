@@ -1,23 +1,22 @@
 # Movie Browser
 
-A browser for movies, TV series and anime built with React 19, Vite and Tailwind CSS. Express fetches catalog data from TMDB and stores search counts in PostgreSQL. BingeAPI provides the default player.
+[![Checks](https://github.com/RochePadin/Movie-Browser/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/RochePadin/Movie-Browser/actions/workflows/checks.yml)
 
-## Features
+Browse popular movies, TV series, and anime. Search across all three, open a poster to preview a title, or choose an episode to play. **Trending Now** shows what people have searched for on this installation.
 
-- Search movies and series together. Browse Movies, Series or Anime to change the grid and the 3D poster gallery.
-- Open a title and choose Play movie or pick a season and episode. The Anime category uses Japanese-language animated TV series. Anime films are also searchable.
-- Display movie posters, ratings, languages, and release years
-- Show a Trending Now section based on search activity
-- Explore an interactive Three.js poster spiral animated with GSAP. Select a poster for a movie preview.
-- Press `/` to search and `Esc` to close a preview. Pause the orbit with the motion control or use your device's reduced-motion setting.
-- Responsive interface styled with Tailwind CSS
+The React 19 client uses Vite and Tailwind CSS. Three.js and GSAP animate the poster gallery. An Express server fetches catalog data from [TMDB](https://www.themoviedb.org/) and records successful searches in PostgreSQL.
 
-## Getting started
+## Run locally
 
-Use Node.js 24 LTS, npm, a running PostgreSQL server and a TMDB API read access token.
+Use Node.js 24, npm, PostgreSQL, and a [TMDB API Read Access Token](https://developer.themoviedb.org/docs/authentication-application).
 
-1. Run `npm ci` in the project directory.
-2. Use an existing database owned by the application role, or create one in `psql` as a database administrator.
+1. Install the dependencies from the repository root.
+
+   ```sh
+   npm ci
+   ```
+
+2. Use a database owned by the app's PostgreSQL role. To create both, run these commands in `psql` as a database administrator.
 
    ```sql
    CREATE ROLE movie_browser LOGIN;
@@ -25,51 +24,68 @@ Use Node.js 24 LTS, npm, a running PostgreSQL server and a TMDB API read access 
    CREATE DATABASE movie_browser OWNER movie_browser;
    ```
 
-3. Copy `.env.example` to `.env.local` if you don't have a local configuration. Set `DATABASE_URL` to the PostgreSQL connection URI and `TMDB_READ_ACCESS_TOKEN` to the TMDB token. If upgrading, rename `VITE_TMDB_READ_ACCESS_TOKEN` to `TMDB_READ_ACCESS_TOKEN`. Keep both values server-side and out of Git.
-4. Run `npm run dev` and open [http://127.0.0.1:5173](http://127.0.0.1:5173). Express starts Vite and creates the `movie_searches` table if needed. Existing tables gain a `media_type` column that defaults prior entries to movies. Restart the Node process after server changes.
+3. If you don't have a local configuration, copy [`.env.example`](.env.example) to `.env.local`. Replace both placeholders.
 
-The server reads environment variables first, then `.env.local` and `.env`. For a private local PostgreSQL instance, setting both `LOCAL_PG_CTL` and `LOCAL_PG_DATA` to the paths of `pg_ctl` and the initialized data directory allows the app to start it when stopped. Leave both unset for a managed service.
+   | Variable | Value |
+   | --- | --- |
+   | `TMDB_READ_ACCESS_TOKEN` | The read token from your TMDB account, without the `Bearer` prefix |
+   | `DATABASE_URL` | The PostgreSQL connection URI for the app's database |
 
-## Playback
+4. Run `npm run dev` and open [Movie Browser](http://127.0.0.1:5173). You should see popular movies in the gallery and the grid. Search for a title to populate **Trending Now**.
 
-Select **Play movie** or **Play episode** to load the [BingeAPI player](https://bingeapi.com/docs/). The player may ask for another click or a verification step. TMDB supplies search, posters, season data and the IDs used for playback. The TMDB token stays on the server.
+Express starts Vite and creates the `movie_searches` table. On an existing database, it adds the `media_type` column if needed and treats earlier entries as movies. Restart the server after changes to `server/` or your environment.
 
-**Auto** uses the default server order. **HD first** and **4K first** prioritize the corresponding server groups. Choose an exact resolution in the player's Quality menu when available. The available resolutions depend on the title and server. Changing the preference, player or episode reloads the embed.
+The server checks environment variables first, then `.env.local`, then `.env`. To let the app start a stopped local PostgreSQL instance, set `LOCAL_PG_CTL` to the `pg_ctl` executable and `LOCAL_PG_DATA` to the initialized data directory. Leave both unset for a managed database.
 
-If playback fails, switch to [VidLink](https://vidlink.pro/) in the player list or select **Where to watch** for regional alternatives. VidLink may open advertising tabs. Both providers use external, unsandboxed frames. Neither player loads while browsing or previewing a title. Closing the dialog or selecting **Back to details** stops playback. Verify content rights and provider terms before deployment.
+## Browse and play
 
-## How search counts work
+- Select **Movies**, **Series**, or **Anime** under **Browse** to change the grid and gallery. **Anime** lists Japanese-language animated series. Search also finds anime films.
+- Press `/` to focus search. Select a poster to see the synopsis, rating, language, and release year when available. Press `Esc` to close the preview.
+- Select **Pause motion** to stop the gallery. It also respects your device's reduced-motion setting.
+- Choose **Play movie**, or pick a season and an aired episode and select **Play episode**. **Where to watch** opens TMDB's regional viewing options.
 
-The browser waits 500 ms after typing before it searches. Express records the first TMDB result for each trimmed, case-sensitive search term. A single PostgreSQL upsert increments the count and refreshes the movie details. Browsing, failed searches and empty results do not increase counts.
+Playback loads an external player only after you press play. BingeAPI is the default. **Auto** uses its default server order. **HD first** and **4K first** change server priority. Available resolutions depend on the title and server.
 
-| Request | Response |
+If playback stalls, press play inside the frame or switch to **VidLink (ads)**. VidLink may open advertising tabs. Changing the player, preference, or episode reloads the frame. **Back to details** stops playback.
+
+## How titles reach Trending Now
+
+The browser waits 500 ms after you stop typing. When a search returns results, Express stores the first match and increments the count for the trimmed, case-sensitive query. Browsing, previews, playback, failed searches, and empty results leave counts unchanged.
+
+The trending API returns titles and counts for the five most frequent queries. The response omits the query text. The client groups those results by media type and TMDB ID, adds the counts, and ranks the titles. Two queries that match the same movie produce one card.
+
+If PostgreSQL goes offline, you can still browse and search. Searches during the outage don't count toward the rankings.
+
+| Request | Result |
 | --- | --- |
-| `GET /api/movies` | Popular movies. Add `?category=series` or `?category=anime` to browse TV. |
-| `POST /api/search` with `{"query":"Alien"}` | Matching movies |
-| `POST /api/search` with `{"query":"Naruto","scope":"all"}` | Movies and TV series, excluding people |
-| `GET /api/series/1396/seasons` | Numbered seasons and episode counts up through the last aired episode |
-| `GET /api/trending` | Up to five movie cards ordered by search count |
+| `GET /api/movies` | Popular movies. Use `?category=series` or `?category=anime` for TV. |
+| `POST /api/search` with `{"query":"Alien"}` | Movies matching the query |
+| `POST /api/search` with `{"query":"Naruto","scope":"all"}` | Movies and TV series, as in the search field |
+| `GET /api/series/1396/seasons` | Numbered seasons and episode counts through the last aired episode |
+| `GET /api/trending` | Up to five search records before the client groups them |
 
-Trending Now groups the five highest-ranked search terms by media type and TMDB ID. Opening a preview or playing a title does not increase its count. If PostgreSQL is unavailable, browsing and search still work, but searches during the outage are not recorded.
+## Check and serve the production build
 
-## Optional search history import
+| Command | What it does |
+| --- | --- |
+| `npm test` | Tests the API, import, rankings, poster layout, playback URLs, and client environment. Database tests use temporary PostgreSQL tables. |
+| `npm run lint` | Checks JavaScript and JSX with ESLint. |
+| `npm audit` | Checks dependencies against published advisories. |
+| `npm run build` | Builds the client in `dist/`. |
+| `npm start` or `npm run preview` | Serves the built client and Express API at [http://127.0.0.1:3000](http://127.0.0.1:3000). |
 
-Run `npm run import:appwrite` to copy the original project's readable Appwrite rows into PostgreSQL. Restore the source project in the Appwrite console first if it has been paused. The importer uses the original project's guest read permissions. It leaves the source unchanged and merges counts into matching terms without overwriting newer movie details. Retrying skips already imported row IDs. The running app only uses PostgreSQL.
+Deploy the Node server with the built client and a PostgreSQL database. Set `HOST` and `PORT` for your host. Store the TMDB token and database URL in the host's secret settings. Review the [security guide](SECURITY.md), playback rights, and provider terms before public deployment.
 
-## Verification and production
+## Upgrade from the Appwrite version
 
-- `npm test` runs the Express and import tests against temporary PostgreSQL tables. The tests use simulated TMDB and Appwrite responses.
-- `npm run lint` checks the code.
-- `npm run build` generates the client in `dist`. Run `npm start` or `npm run preview` to serve both the client and API at [http://127.0.0.1:3000](http://127.0.0.1:3000). Set `HOST` and `PORT` to change the listening address.
+If you deployed a client with `VITE_TMDB_READ_ACCESS_TOKEN`, rotate that token and set `TMDB_READ_ACCESS_TOKEN` on the server. Remove the old variable.
 
-## Learning Resource and Acknowledgment
+Only the [history importer](scripts/import-appwrite.js) uses Appwrite. Skip this step for a fresh installation.
 
-I followed **JavaScript Mastery**'s [React JS 19 Full Course 2025](https://www.youtube.com/watch?v=dCLhUialKPQ) for the initial setup, React components, styling, movie search and search optimization.
+If the original Appwrite project is paused, restore it first. Run `npm run import:appwrite` to copy its guest-readable search history into PostgreSQL. The importer merges counts, keeps newer title details, and skips previously imported row IDs on retries.
 
-I independently adapted the original Trending Now implementation to the updated Appwrite TablesDB API when the tutorial steps no longer matched the interface. The current version uses Express and PostgreSQL for that feature.
+## Credits
 
-## Data and API Attribution
+I started with JavaScript Mastery's [React JS 19 Full Course 2025](https://www.youtube.com/watch?v=dCLhUialKPQ) for the React components, styling, and movie search. I adapted the original rankings to Appwrite TablesDB and later moved search tracking to Express and PostgreSQL.
 
-Movie information is provided by [The Movie Database (TMDB)](https://www.themoviedb.org/).
-
-This project is an educational project and is not endorsed by or affiliated with JavaScript Mastery, Appwrite, or TMDB.
+[The Movie Database](https://www.themoviedb.org/) supplies catalog data and artwork. [This product uses the TMDB API but is not endorsed or certified by TMDB.](https://developer.themoviedb.org/docs/faq) This educational project is independent of JavaScript Mastery and Appwrite.
