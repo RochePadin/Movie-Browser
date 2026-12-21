@@ -7,16 +7,29 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Dependencies and build output
+# Dependencies, build output, and test reports
 node_modules/
 dist/
 dist-ssr/
+build/
+coverage/
+test-results/
+playwright-report/
 *.local
 
-# Environment variables and secrets
+# Local credentials and database backups
 .env
 .env.*
-!.env.example
+!/.env.example
+.npmrc
+.pgpass
+pgpass.conf
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.backup
 
 # Editor directories and files
 .vscode/*
